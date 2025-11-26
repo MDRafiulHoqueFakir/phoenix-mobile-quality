@@ -1,0 +1,51 @@
+[tool.poetry]
+name = "phoenix-mobile-quality-engine"
+version = "1.0.0"
+description = "Industry-standard mobile test automation framework using Appium"
+authors = ["PMQE Team"]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.8"
+appium-python-client = "^3.1.0"
+pytest = "^7.4.0"
+pytest-html = "^3.2.0"
+pytest-xdist = "^3.3.1"
+allure-pytest = "^2.13.2"
+behave = "^1.2.6"
+selenium = "^4.15.0"
+python-dotenv = "^1.0.0"
+pyyaml = "^6.0.1"
+requests = "^2.31.0"
+
+[tool.poetry.group.dev.dependencies]
+black = "^23.11.0"
+flake8 = "^6.1.0"
+pylint = "^3.0.3"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--alluredir=allure-results",
+    "--html=report.html",
+    "--self-contained-html",
+    "-v"
+]
+markers = [
+    "smoke: Smoke test cases",
+    "regression: Regression test cases",
+    "performance: Performance test cases",
+    "critical: Critical test cases",
+    "android: Android specific tests",
+    "ios: iOS specific tests"
+]
+

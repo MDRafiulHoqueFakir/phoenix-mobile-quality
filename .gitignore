@@ -1,0 +1,77 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+test-results.xml
+*.log
+
+# Allure
+allure-results/
+allure-report/
+allure-results-history/
+
+# Screenshots
+screenshots/
+*.png
+*.jpg
+
+# Reports
+report.html
+reports/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Appium
+node_modules/
+.appium/
+
+# Apps
+apps/*.apk
+apps/*.ipa
+apps/*.app
+
+# Configuration (if sensitive)
+# config/secrets.properties
+
+# Logs
+logs/
+*.log
+

@@ -1,0 +1,211 @@
+# Phoenix Mobile Quality Engine (PMQE) - Azure DevOps CI/CD Pipeline
+# Automatically triggers on merge to main branch
+
+trigger:
+  branches:
+    include:
+      - main
+      - master
+  paths:
+    exclude:
+      - README.md
+      - docs/*
+
+# Use Ubuntu latest for build agent
+pool:
+  vmImage: 'ubuntu-latest'
+
+# Variables
+variables:
+  pythonVersion: '3.9'
+  appiumVersion: '2.0.0'
+  failureThreshold: 2.0  # Percentage threshold for critical failures
+
+stages:
+  - stage: Setup
+    displayName: 'Environment Setup'
+    jobs:
+      - job: SetupEnvironment
+        displayName: 'Setup Test Environment'
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Use Python $(pythonVersion)'
+            inputs:
+              versionSpec: '$(pythonVersion)'
+          
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+            displayName: 'Install Python Dependencies'
+          
+          - script: |
+              npm install -g appium@$(appiumVersion)
+              appium --version
+            displayName: 'Install Appium Server'
+          
+          - script: |
+              adb version || echo "ADB not available (expected for iOS tests)"
+            displayName: 'Verify ADB (Android)'
+          
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Setup Logs'
+            inputs:
+              PathtoPublish: '$(System.DefaultWorkingDirectory)'
+              ArtifactName: 'setup-logs'
+              condition: always()
+
+  - stage: TestExecution
+    displayName: 'Test Execution'
+    dependsOn: Setup
+    jobs:
+      - job: RunTests
+        displayName: 'Execute Mobile Tests'
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Use Python $(pythonVersion)'
+            inputs:
+              versionSpec: '$(pythonVersion)'
+          
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+            displayName: 'Install Dependencies'
+          
+          - script: |
+              # Start Appium server in background
+              appium server --port 4723 &
+              sleep 10
+              appium driver list
+            displayName: 'Start Appium Server'
+            continueOnError: true
+          
+          - script: |
+              # List connected devices
+              adb devices || echo "No Android devices (iOS tests may run)"
+            displayName: 'List Connected Devices'
+          
+          - script: |
+              # Run tests with pytest
+              pytest \
+                --alluredir=allure-results \
+                --html=report.html \
+                --self-contained-html \
+                -v \
+                --junitxml=test-results.xml \
+                -m "not performance" \
+                || true
+            displayName: 'Run Test Suite'
+            continueOnError: true
+          
+          - script: |
+              # Generate Allure report
+              allure generate allure-results --clean -o allure-report || echo "Allure report generation failed"
+            displayName: 'Generate Allure Report'
+            continueOnError: true
+          
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFiles: 'test-results.xml'
+              testRunTitle: 'PMQE Test Run'
+              failTaskOnFailedTests: false
+            condition: always()
+          
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Allure Results'
+            inputs:
+              PathtoPublish: 'allure-results'
+              ArtifactName: 'allure-results'
+              publishLocation: 'Container'
+            condition: always()
+          
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Allure Report'
+            inputs:
+              PathtoPublish: 'allure-report'
+              ArtifactName: 'allure-report'
+              publishLocation: 'Container'
+            condition: always()
+          
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish HTML Report'
+            inputs:
+              PathtoPublish: 'report.html'
+              ArtifactName: 'html-report'
+              publishLocation: 'Container'
+            condition: always()
+          
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Screenshots'
+            inputs:
+              PathtoPublish: 'screenshots'
+              ArtifactName: 'screenshots'
+              publishLocation: 'Container'
+            condition: always()
+
+  - stage: QualityGate
+    displayName: 'Quality Gate'
+    dependsOn: TestExecution
+    jobs:
+      - job: CheckQuality
+        displayName: 'Quality Gate Check'
+        steps:
+          - script: |
+              # Parse test results and check failure threshold
+              python << EOF
+              import xml.etree.ElementTree as ET
+              import sys
+              
+              try:
+                  tree = ET.parse('test-results.xml')
+                  root = tree.getroot()
+                  
+                  total_tests = int(root.attrib.get('tests', 0))
+                  failures = int(root.attrib.get('failures', 0))
+                  errors = int(root.attrib.get('errors', 0))
+                  critical_failures = failures + errors
+                  
+                  if total_tests > 0:
+                      failure_percentage = (critical_failures / total_tests) * 100
+                      print(f"Total Tests: {total_tests}")
+                      print(f"Critical Failures: {critical_failures}")
+                      print(f"Failure Percentage: {failure_percentage:.2f}%")
+                      print(f"Threshold: $(failureThreshold)%")
+                      
+                      if failure_percentage > $(failureThreshold):
+                          print(f"ERROR: Failure rate {failure_percentage:.2f}% exceeds threshold $(failureThreshold)%")
+                          sys.exit(1)
+                      else:
+                          print("SUCCESS: Failure rate within acceptable threshold")
+                  else:
+                      print("WARNING: No tests executed")
+                      sys.exit(1)
+              except Exception as e:
+                  print(f"Error parsing test results: {e}")
+                  sys.exit(1)
+              EOF
+            displayName: 'Check Failure Threshold'
+            continueOnError: false
+
+  - stage: Cleanup
+    displayName: 'Cleanup'
+    dependsOn: 
+      - TestExecution
+      - QualityGate
+    condition: always()
+    jobs:
+      - job: CleanupEnvironment
+        displayName: 'Cleanup Test Environment'
+        steps:
+          - script: |
+              # Stop Appium server
+              pkill -f appium || echo "Appium server not running"
+            displayName: 'Stop Appium Server'
+            condition: always()
+          
+          - script: |
+              # Clean up temporary files
+              rm -rf __pycache__ *.pyc .pytest_cache || true
+            displayName: 'Clean Temporary Files'
+            condition: always()
+
